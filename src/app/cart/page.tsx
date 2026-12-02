@@ -5,7 +5,6 @@ import { requireUser } from "@/lib/auth-session";
 import { getCurrentOrder } from "@/lib/services/order.service";
 import CartItemActions from "@/components/CartItemActions";
 
-export const dynamic = "force-dynamic";
 
 export default async function CartPage() {
   const user = await requireUser();

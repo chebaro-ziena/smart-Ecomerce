@@ -6,16 +6,14 @@ import { requireUser } from "@/lib/auth-session";
 import { prisma } from "@/lib/prisma";
 
 type Props = {
-  params: {
+  params: Promise<{
     orderId: string;
-  };
+  }>;
 };
 
-export const dynamic = "force-dynamic";
 
-export default async function PaymentSuccessPage({
-  params,
-}: Props) {
+export default async function PaymentSuccessPage(props: Props) {
+  const params = await props.params;
   const user = await requireUser();
 
   const order = await prisma.order.findFirst({

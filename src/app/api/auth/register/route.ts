@@ -4,7 +4,6 @@ import { prisma } from "@/lib/prisma";
 import { registerSchema } from "@/lib/validation/auth";
 import * as Sentry from "@sentry/nextjs";
 
-export const runtime = "nodejs";
 
 export async function POST(req: NextRequest) {
   try {

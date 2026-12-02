@@ -4,6 +4,10 @@ import { useState } from "react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 
+import RestockControl from "@/components/admin/RestockControl";
+
+const LOW_STOCK_THRESHOLD = 5;
+
 interface Product {
   id: string;
   name: string;
@@ -33,6 +37,12 @@ export default function AdminProductTable({ initialProducts }: { initialProducts
       );
     }
     setBusyId(null);
+  }
+
+  function applyRestock(productId: string, newStock: number) {
+    setProducts((prev) => prev.map((p) => (p.id === productId ? { ...p, stock: newStock } : p)));
+    // Re-run the server page so the low-stock report reflects the new numbers.
+    router.refresh();
   }
 
   async function deleteProduct(product: Product) {
@@ -83,7 +93,25 @@ export default function AdminProductTable({ initialProducts }: { initialProducts
               </td>
               <td className="px-4 py-3 text-slate-500">{p.category?.name ?? "—"}</td>
               <td className="px-4 py-3">${p.price.toFixed(2)}</td>
-              <td className="px-4 py-3">{p.stock}</td>
+              <td className="px-4 py-3">
+                <div className="flex items-start gap-4">
+                  <span
+                    className={`min-w-[3rem] pt-1 font-medium tabular-nums ${
+                      p.stock <= LOW_STOCK_THRESHOLD ? "text-amber-600" : "text-slate-900"
+                    }`}
+                  >
+                    {p.stock}
+                    {p.stock <= LOW_STOCK_THRESHOLD && (
+                      <span className="ml-1 text-xs font-normal">{p.stock === 0 ? "Out" : "Low"}</span>
+                    )}
+                  </span>
+                  <RestockControl
+                    productId={p.id}
+                    productName={p.name}
+                    onRestocked={(newStock) => applyRestock(p.id, newStock)}
+                  />
+                </div>
+              </td>
               <td className="px-4 py-3">
                 <button
                   onClick={() => togglePublished(p)}

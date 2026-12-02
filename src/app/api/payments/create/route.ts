@@ -26,9 +26,23 @@ export async function POST(request: Request) {
       );
     }
 
+    const idempotencyKey =
+      request.headers.get("Idempotency-Key") ?? undefined;
+
+    if (
+      idempotencyKey !== undefined &&
+      (idempotencyKey.length < 8 || idempotencyKey.length > 255)
+    ) {
+      return NextResponse.json(
+        { error: "Invalid Idempotency-Key header" },
+        { status: 400 },
+      );
+    }
+
     const result = await createPayment(
       user.id,
       body.orderId,
+      idempotencyKey,
     );
 
     return NextResponse.json({
@@ -55,6 +69,15 @@ export async function POST(request: Request) {
           return NextResponse.json(
             { error: "Order is not available for payment" },
             { status: 409 },
+          );
+
+        case "IDEMPOTENCY_KEY_REUSED":
+          return NextResponse.json(
+            {
+              error:
+                "Idempotency-Key was already used for a different request",
+            },
+            { status: 422 },
           );
 
         case "INVALID_ORDER_TOTAL":

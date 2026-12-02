@@ -13,15 +13,13 @@ import {
 } from "@/lib/rate-limit";
 
 type RouteContext = {
-  params: {
+  params: Promise<{
     itemId: string;
-  };
+  }>;
 };
 
-export async function PATCH(
-  request: Request,
-  { params }: RouteContext,
-) {
+export async function PATCH(request: Request, props: RouteContext) {
+  const params = await props.params;
   try {
     const user = await requireUser();
     const rateLimitResponse = await enforceRateLimit(
@@ -108,10 +106,8 @@ export async function PATCH(
   }
 }
 
-export async function DELETE(
-  _request: Request,
-  { params }: RouteContext,
-) {
+export async function DELETE(_request: Request, props: RouteContext) {
+  const params = await props.params;
   try {
     const user = await requireUser();
     const rateLimitResponse = await enforceRateLimit(

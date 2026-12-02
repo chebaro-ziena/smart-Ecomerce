@@ -7,7 +7,6 @@ import {
   rateLimiters,
 } from "@/lib/rate-limit";
 
-export const runtime = "nodejs";
 
 export async function POST(req: NextRequest) {
   const session = await requireAdmin();

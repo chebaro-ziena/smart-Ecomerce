@@ -1,7 +1,12 @@
 "use client";
 
 import Image from "next/image";
-import { useState } from "react";
+import { useCallback, useState } from "react";
+
+import { ProductBadges } from "@/components/ProductBadge";
+import QuickViewModal from "@/components/QuickViewModal";
+import { useAddToCart } from "@/hooks/useAddToCart";
+import { formatPrice } from "@/lib/storefront.config";
 
 export interface ProductCardData {
   id: string;
@@ -12,139 +17,65 @@ export interface ProductCardData {
   tags: string;
   stock: number;
   published: boolean;
+  createdAt?: string | Date;
   category?: { name: string } | null;
 }
 
-export default function ProductCard({
-  product,
-}: {
-  product: ProductCardData;
-}) {
-  const [isAdding, setIsAdding] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
-
-  const tags = product.tags
-    .split(",")
-    .map((t) => t.trim())
-    .filter(Boolean)
-    .slice(0, 3);
-
-  async function handleAddToCart() {
-    if (isAdding) return;
-
-    setIsAdding(true);
-    setMessage(null);
-
-    try {
-      const response = await fetch("/api/orders/current", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          productId: product.id,
-          quantity: 1,
-        }),
-      });
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        if (response.status === 401) {
-          setMessage("Please login first.");
-          return;
-        }
-
-        setMessage(data.error || "Failed to add to cart.");
-        return;
-      }
-
-      setMessage("Added to cart!");
-
-      // Remove the message after a short delay.
-      setTimeout(() => {
-        setMessage(null);
-      }, 2000);
-    } catch (error) {
-      console.error("Add to cart error:", error);
-      setMessage("Something went wrong. Please try again.");
-    } finally {
-      setIsAdding(false);
-    }
-  }
-
+export default function ProductCard({ product }: { product: ProductCardData }) {
+  const { addToCart, isAdding } = useAddToCart(product.id);
+  const [isQuickViewOpen, setIsQuickViewOpen] = useState(false);
   const isOutOfStock = product.stock <= 0;
+  const closeQuickView = useCallback(() => setIsQuickViewOpen(false), []);
 
   return (
-    <div className="group flex flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm transition hover:shadow-md">
-      <div className="relative aspect-square w-full overflow-hidden bg-slate-100">
+    <article className="group relative flex flex-col overflow-hidden rounded-2xl border border-line bg-tint transition-colors duration-300 hover:border-muted/50">
+      <button
+        type="button"
+        onClick={() => setIsQuickViewOpen(true)}
+        aria-label={`Quick view: ${product.name}`}
+        className="relative block aspect-square overflow-hidden bg-raised text-left"
+      >
         <Image
           src={product.imageUrl}
-          alt={product.name}
+          alt=""
           fill
-          sizes="(max-width: 768px) 50vw, 25vw"
-          className="object-cover transition group-hover:scale-105"
+          sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"
+          className="object-cover transition-transform duration-500 ease-soft group-hover:scale-105"
         />
-      </div>
+        <span className="absolute left-3 top-3 flex gap-1.5">
+          <ProductBadges createdAt={product.createdAt} stock={product.stock} />
+        </span>
+        <span className="absolute inset-x-3 bottom-3 translate-y-2 rounded-full bg-surface/80 py-2 text-center font-mono text-[11px] uppercase tracking-[0.15em] text-heading opacity-0 backdrop-blur transition-all duration-300 group-hover:translate-y-0 group-hover:opacity-100">
+          Quick view
+        </span>
+      </button>
 
-      <div className="flex flex-1 flex-col gap-2 p-4">
+      <div className="flex flex-1 flex-col p-4">
         {product.category?.name && (
-          <span className="w-fit rounded-full bg-brand-50 px-2 py-0.5 text-xs font-medium text-brand-700">
-            {product.category.name}
-          </span>
+          <p className="font-mono text-[11px] uppercase tracking-[0.15em] text-muted">{product.category.name}</p>
         )}
-
-        <h3 className="line-clamp-1 font-semibold text-slate-900">
-          {product.name}
+        <h3 className="mt-1.5 line-clamp-2 text-[15px] font-medium leading-snug text-heading">
+          <button type="button" onClick={() => setIsQuickViewOpen(true)} className="text-left hover:underline">
+            {product.name}
+          </button>
         </h3>
 
-        <p className="line-clamp-2 flex-1 text-sm text-slate-500">
-          {product.description}
-        </p>
-
-        <div className="flex flex-wrap gap-1">
-          {tags.map((tag) => (
-            <span
-              key={tag}
-              className="rounded bg-slate-100 px-1.5 py-0.5 text-xs text-slate-500"
-            >
-              #{tag}
-            </span>
-          ))}
-        </div>
-
-        <div className="mt-1 flex items-center justify-between gap-2">
-          <span className="text-lg font-bold text-slate-900">
-            ${product.price.toFixed(2)}
-          </span>
-
+        <div className="mt-auto flex items-center justify-between pt-4">
+          <span className="font-mono text-base text-heading">{formatPrice(product.price)}</span>
           <button
             type="button"
-            onClick={handleAddToCart}
+            onClick={() => addToCart()}
             disabled={isAdding || isOutOfStock}
-            className="rounded-md bg-brand-600 px-3 py-1.5 text-sm font-medium text-white transition hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-50"
+            aria-label={`Add ${product.name} to cart`}
+            className="flex h-9 items-center gap-1.5 rounded-full bg-heading px-3.5 text-xs font-semibold text-surface transition-colors hover:bg-primary disabled:cursor-not-allowed disabled:bg-raised disabled:text-muted"
           >
-            {isAdding
-              ? "Adding..."
-              : isOutOfStock
-                ? "Out of stock"
-                : "Add to cart"}
+            {isAdding ? "…" : isOutOfStock ? "Sold out" : "+ Add"}
           </button>
         </div>
-
-        {message && (
-          <p
-            className={`text-xs font-medium ${
-              message === "Added to cart!"
-                ? "text-green-600"
-                : "text-red-600"
-            }`}
-          >
-            {message}
-          </p>
-        )}
       </div>
-    </div>
+
+      {isQuickViewOpen && <QuickViewModal product={product} onClose={closeQuickView} />}
+    </article>
   );
 }
 

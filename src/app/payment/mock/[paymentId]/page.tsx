@@ -6,16 +6,14 @@ import { prisma } from "@/lib/prisma";
 import MockPaymentActions from "@/components/MockPaymentActions";
 
 type Props = {
-  params: {
+  params: Promise<{
     paymentId: string;
-  };
+  }>;
 };
 
-export const dynamic = "force-dynamic";
 
-export default async function MockPaymentPage({
-  params,
-}: Props) {
+export default async function MockPaymentPage(props: Props) {
+  const params = await props.params;
   const user = await requireUser();
 
   const payment = await prisma.payment.findFirst({

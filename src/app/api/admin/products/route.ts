@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
+import { invalidateCatalog } from "@/lib/services/catalog.cache";
 import { requireAdmin } from "@/lib/requireAdmin";
 import { prisma } from "@/lib/prisma";
 import { saveImageFromFile } from "@/lib/saveImage";
 import { logError } from "@/lib/logger";
 
-export const runtime = "nodejs";
 
 export async function GET() {
   const session = await requireAdmin();
@@ -69,6 +69,7 @@ export async function POST(req: NextRequest) {
       include: { category: true },
     });
 
+    invalidateCatalog();
     return NextResponse.json({ product }, { status: 201 });
   } catch (error) {
     logError(error, { route: "/api/admin/products POST" });

@@ -1,11 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
+import { invalidateCatalog } from "@/lib/services/catalog.cache";
 import { requireAdmin } from "@/lib/requireAdmin";
 import { prisma } from "@/lib/prisma";
 import { logError } from "@/lib/logger";
 
-export const runtime = "nodejs";
 
-export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) {
+export async function PATCH(req: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const session = await requireAdmin();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
@@ -26,6 +27,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
       include: { category: true },
     });
 
+    invalidateCatalog();
     return NextResponse.json({ product });
   } catch (error) {
     logError(error, { route: "/api/admin/products/[id] PATCH", id: params.id });
@@ -33,12 +35,14 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   }
 }
 
-export async function DELETE(_req: NextRequest, { params }: { params: { id: string } }) {
+export async function DELETE(_req: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const session = await requireAdmin();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   try {
     await prisma.product.delete({ where: { id: params.id } });
+    invalidateCatalog();
     return NextResponse.json({ ok: true });
   } catch (error) {
     logError(error, { route: "/api/admin/products/[id] DELETE", id: params.id });

@@ -1,8 +1,19 @@
 import { redirect } from "next/navigation";
-import { requireAdmin } from "@/lib/requireAdmin";
 import Link from "next/link";
 
-export default async function AdminLayout({ children }: { children: React.ReactNode }) {
+import LightSurface from "@/components/site/LightSurface";
+import { requireAdmin } from "@/lib/requireAdmin";
+
+export default function AdminLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <LightSurface>
+      <AdminGate>{children}</AdminGate>
+    </LightSurface>
+  );
+}
+
+/** Reads the session (cookies), so it renders inside LightSurface's Suspense boundary. */
+async function AdminGate({ children }: { children: React.ReactNode }) {
   const session = await requireAdmin();
   if (!session) redirect("/login");
 

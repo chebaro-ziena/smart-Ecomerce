@@ -2,12 +2,61 @@
 @tailwind components;
 @tailwind utilities;
 
+/* KINETIC // STUDIO: high-contrast monochrome with a single emerald accent. */
 :root {
-  --background: #f8fafc;
-  --foreground: #0f172a;
+  --color-surface: 10 10 10; /* #0A0A0A jet black, page background */
+  --color-tint: 20 20 20; /* #141414 charcoal, cards and panels */
+  --color-raised: 31 31 31; /* #1F1F1F raised charcoal, inputs and hover */
+  --color-line: 38 38 38; /* hairline borders */
+  --color-muted: 115 115 115; /* #737373 slate grey, secondary text */
+  --color-primary: 16 185 129; /* #10B981 emerald, CTAs and status only */
+  --color-primary-dark: 5 150 105;
+  --color-body: 212 212 212; /* body copy */
+  --color-heading: 255 255 255; /* #FFFFFF */
+  --color-night: 20 20 20;
+  color-scheme: dark;
 }
 
 body {
-  color: var(--foreground);
-  background: var(--background);
+  color: rgb(var(--color-body));
+  background: rgb(var(--color-surface));
+}
+
+@layer components {
+  .container-site {
+    @apply mx-auto w-full max-w-site px-5 sm:px-6 lg:px-8;
+  }
+
+  .eyebrow {
+    @apply font-mono text-xs uppercase tracking-[0.2em] text-muted;
+  }
+
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-full px-6 py-3 text-sm font-semibold transition-colors duration-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40;
+  }
+
+  .btn-primary {
+    @apply btn bg-primary text-surface hover:bg-primary-dark;
+  }
+
+  .btn-outline {
+    @apply btn border border-line text-heading hover:border-heading;
+  }
+
+  .btn-light {
+    @apply btn bg-heading text-surface hover:bg-body;
+  }
+
+  .input {
+    @apply w-full rounded-full border border-line bg-raised px-4 py-2.5 text-sm text-heading placeholder:text-muted focus:border-muted focus:outline-none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
 }
