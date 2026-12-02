@@ -106,6 +106,8 @@ export async function POST(request: Request) {
       }
     }
 
+    console.error("[POST /api/orders/current]", error);
+
     Sentry.captureException(error, {
       tags: {
         feature: "orders",

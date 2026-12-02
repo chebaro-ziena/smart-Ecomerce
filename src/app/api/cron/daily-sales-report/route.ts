@@ -3,7 +3,6 @@ import { NextResponse } from "next/server";
 import { OrderStatus, PaymentStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 
-export const runtime = "nodejs";
 
 export async function GET(request: Request) {
   // Protect this endpoint with a secret.

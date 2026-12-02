@@ -3,7 +3,6 @@ import { productQuerySchema } from "@/lib/validation/product";
 import { getProducts } from "@/lib/services/product.service";
 import * as Sentry from "@sentry/nextjs";
 
-export const runtime = "nodejs";
 
 export async function GET(req: NextRequest) {
   try {

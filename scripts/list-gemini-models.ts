@@ -29,9 +29,10 @@ async function main() {
       console.log(
         `✅ ${model} → ${response.text} (${Date.now() - start}ms)`
       );
-    } catch (error: any) {
+    } catch (error: unknown) {
+      const { status, error: inner } = (error ?? {}) as { status?: number; error?: { code?: number } };
       console.log(
-        `❌ ${model} → ${error?.status ?? error?.error?.code} (${Date.now() - start}ms)`
+        `❌ ${model} → ${status ?? inner?.code} (${Date.now() - start}ms)`
       );
     }
   }

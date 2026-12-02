@@ -1,5 +1,6 @@
 
 import { OrderStatus, PaymentStatus } from "@prisma/client";
+import { connection } from "next/server";
 import { prisma } from "@/lib/prisma";
 
 import AdminProductTable from "@/components/admin/AdminProductTable";
@@ -7,11 +8,13 @@ import ProductOverview from "@/components/admin/ProductOverview";
 import DailySalesReport from "@/components/admin/DailySalesReport";
 import LowStockReport from "@/components/admin/LowStockReport";
 
-export const dynamic = "force-dynamic";
 
 const LOW_STOCK_THRESHOLD = 5;
 
 export default async function AdminHomePage() {
+  // Admin data is live and the report uses the current date, so render per request.
+  await connection();
+
   // 1. Fetch products for statistics, the low-stock report,
   //    and the product management table.
   const products = await prisma.product.findMany({

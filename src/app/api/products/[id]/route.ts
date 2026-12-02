@@ -3,15 +3,13 @@ import { prisma } from "@/lib/prisma";
 import * as Sentry from "@sentry/nextjs";
 
 interface RouteContext {
-  params: {
+  params: Promise<{
     id: string;
-  };
+  }>;
 }
 
-export async function GET(
-  _request: Request,
-  { params }: RouteContext
-) {
+export async function GET(_request: Request, props: RouteContext) {
+  const params = await props.params;
   try {
     const product = await prisma.product.findFirst({
       where: {

@@ -118,6 +118,9 @@ model Payment {
   currency          String        @default("USD")
   status            PaymentStatus @default(PENDING)
 
+  // Client-supplied key: retries of the same request return the same payment.
+  idempotencyKey String? @unique
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 

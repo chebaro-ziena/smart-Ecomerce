@@ -23,6 +23,10 @@ export default function CheckoutForm({ email }: CheckoutFormProps) {
 
   const [isSubmitting, setIsSubmitting] = useState(false);
 
+  // One key per checkout attempt: retries and double-clicks reuse it,
+  // so the server never creates a second payment.
+  const [paymentIdempotencyKey] = useState(() => crypto.randomUUID());
+
   function handleChange(
     event: React.ChangeEvent<HTMLInputElement>,
   ) {
@@ -46,6 +50,8 @@ async function handleSubmit(
   event: React.FormEvent<HTMLFormElement>,
 ) {
   event.preventDefault();
+
+  if (isSubmitting) return;
 
   // 1. Validate checkout form
   const result = checkoutSchema.safeParse(formData);
@@ -98,6 +104,7 @@ async function handleSubmit(
       method: "POST",
       headers: {
         "Content-Type": "application/json",
+        "Idempotency-Key": paymentIdempotencyKey,
       },
       body: JSON.stringify({
         orderId: order.id,

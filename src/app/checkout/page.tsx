@@ -5,7 +5,6 @@ import CheckoutForm from "@/components/CheckoutForm";
 import { requireUser } from "@/lib/auth-session";
 import { getCurrentOrder } from "@/lib/services/order.service";
 
-export const dynamic = "force-dynamic";
 
 export default async function CheckoutPage() {
   const user = await requireUser();
