@@ -21,6 +21,7 @@ async function main() {
         email: adminEmail,
         passwordHash: await bcrypt.hash(adminPassword, 10),
         role: "ADMIN",
+        emailVerified: new Date(),
       },
     });
     console.log(`Created admin user: ${adminEmail} / ${adminPassword}`);

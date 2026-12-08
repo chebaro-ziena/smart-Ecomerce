@@ -17,6 +17,20 @@ enum PaymentStatus {
   SUCCEEDED
   FAILED
   REFUNDED
+  EXPIRED
+}
+
+enum AiJobStatus {
+  QUEUED
+  PROCESSING
+  SUCCEEDED
+  FAILED
+}
+
+enum InventoryMovementReason {
+  SALE
+  RESTOCK
+  ADJUSTMENT
 }
 
 enum OrderStatus {
@@ -25,16 +39,36 @@ enum OrderStatus {
   SHIPPED
   DELIVERED
   CANCELLED
+  EXPIRED
 }
 
 model User {
-  id           String   @id @default(cuid())
-  name         String?
-  email        String   @unique
-  passwordHash String
-  role         Role     @default(CUSTOMER)
-  createdAt    DateTime @default(now())
-  orders       Order[]
+  id            String    @id @default(cuid())
+  name          String?
+  email         String    @unique
+  passwordHash  String
+  role          Role      @default(CUSTOMER)
+  // Null until the user proves ownership of the address.
+  emailVerified DateTime?
+  createdAt     DateTime  @default(now())
+  orders        Order[]
+
+  verificationTokens EmailVerificationToken[]
+  aiAnalysisJobs     AiAnalysisJob[]
+}
+
+model EmailVerificationToken {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  // SHA-256 of the raw token. The raw token only ever exists in the email link.
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId, createdAt])
+  @@index([expiresAt])
 }
 
 model Category {
@@ -60,7 +94,8 @@ model Product {
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
 
-  orderItems OrderItem[]
+  orderItems         OrderItem[]
+  inventoryMovements InventoryMovement[]
 
   @@index([published, createdAt, id])
   @@index([categoryId, published, createdAt, id])
@@ -83,13 +118,82 @@ model Order {
   address   String?
   city      String?
 
-  items    OrderItem[]
-  payments Payment[]
+  items              OrderItem[]
+  payments           Payment[]
+  inventoryMovements InventoryMovement[]
+
+  // Set by the email job; makes the confirmation email idempotent.
+  confirmationEmailSentAt DateTime?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@index([userId, status, createdAt])
+  @@index([status, createdAt])
+}
+
+// Append-only audit log. Unique providerEventId deduplicates webhooks.
+model PaymentEvent {
+  id              String         @id @default(cuid())
+  paymentId       String?
+  payment         Payment?       @relation(fields: [paymentId], references: [id])
+  provider        String
+  providerEventId String
+  type            String
+  // e.g. "webhook", "reconciliation", "client"
+  source          String
+  fromStatus      PaymentStatus?
+  toStatus        PaymentStatus?
+  // "applied" | "ignored_stale" | "ignored_unknown_payment" | ...
+  outcome         String
+  payloadHash     String
+  receivedAt      DateTime       @default(now())
+  processedAt     DateTime?
+
+  @@unique([provider, providerEventId])
+  @@index([paymentId, receivedAt])
+}
+
+// One row per stock change. Unique (orderId, productId, reason) makes a
+// sale deduction impossible to apply twice for the same order.
+model InventoryMovement {
+  id        String                  @id @default(cuid())
+  productId String
+  product   Product                 @relation(fields: [productId], references: [id])
+  orderId   String?
+  order     Order?                  @relation(fields: [orderId], references: [id])
+  reason    InventoryMovementReason
+  // Negative for deductions.
+  delta     Int
+  createdAt DateTime                @default(now())
+
+  @@unique([orderId, productId, reason])
+  @@index([productId, createdAt])
+}
+
+model Receipt {
+  id        String   @id @default(cuid())
+  paymentId String   @unique
+  payment   Payment  @relation(fields: [paymentId], references: [id])
+  number    String   @unique
+  snapshot  Json
+  createdAt DateTime @default(now())
+}
+
+model AiAnalysisJob {
+  id            String      @id @default(cuid())
+  requestedById String
+  requestedBy   User        @relation(fields: [requestedById], references: [id])
+  status        AiJobStatus @default(QUEUED)
+  imagePath     String
+  result        Json?
+  errorCode     String?
+  attempts      Int         @default(0)
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+  completedAt   DateTime?
+
+  @@index([requestedById, createdAt])
   @@index([status, createdAt])
 }
 
@@ -121,10 +225,20 @@ model Payment {
   // Client-supplied key: retries of the same request return the same payment.
   idempotencyKey String? @unique
 
+  // After this, reconciliation asks the provider for the real status.
+  expiresAt               DateTime?
+  lastCheckedAt           DateTime?
+  // Set by the email job; makes the payment confirmation idempotent.
+  confirmationEmailSentAt DateTime?
+
+  events  PaymentEvent[]
+  receipt Receipt?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@index([orderId])
   @@index([provider, providerPaymentId])
   @@index([status, createdAt])
+  @@index([status, expiresAt])
 }

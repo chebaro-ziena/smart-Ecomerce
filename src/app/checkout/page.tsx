@@ -1,3 +1,4 @@
+import { redirect } from "next/navigation";
 import Image from "next/image";
 import Link from "next/link";
 
@@ -8,6 +9,10 @@ import { getCurrentOrder } from "@/lib/services/order.service";
 
 export default async function CheckoutPage() {
   const user = await requireUser();
+
+  if (!user.emailVerified) {
+    redirect("/verify-email/pending");
+  }
   const order = await getCurrentOrder(user.id);
 
   if (order.items.length === 0) {

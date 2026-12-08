@@ -1,95 +1,52 @@
 import { NextResponse } from "next/server";
-import * as Sentry from "@sentry/nextjs";
+import { z } from "zod";
 
-import { requireUser } from "@/lib/auth-session";
-import { completeMockPayment } from "@/lib/services/payment.service";
+import { requireVerifiedUser } from "@/lib/auth-session";
+import { completeMockCheckout } from "@/lib/services/payment.service";
+import { invalidateCatalog } from "@/lib/services/catalog.cache";
+import { mockPaymentsEnabled } from "@/lib/payments/mock.provider";
+import { enforceRateLimit, rateLimiters } from "@/lib/rate-limit";
+import { captureError } from "@/lib/observability/log";
 
+const bodySchema = z.object({
+  paymentId: z.string().min(1).max(64),
+  action: z.enum(["success", "failure"]),
+});
+
+/**
+ * Development-only stand-in for the provider's hosted checkout. It does not
+ * change payment status itself: the simulated provider emits a signed webhook
+ * and only that verified event moves the payment and order.
+ */
 export async function POST(request: Request) {
+  if (!mockPaymentsEnabled()) return NextResponse.json({ error: "Not found" }, { status: 404 });
+
   try {
-    const user = await requireUser();
+    const user = await requireVerifiedUser();
 
-    const body = await request.json();
+    const limited = await enforceRateLimit(rateLimiters.mockPayment, user.id);
+    if (limited) return limited;
 
-    if (
-      !body.paymentId ||
-      typeof body.paymentId !== "string"
-    ) {
-      return NextResponse.json(
-        { error: "Payment ID is required" },
-        { status: 400 },
-      );
-    }
+    const parsed = bodySchema.safeParse(await request.json().catch(() => null));
+    if (!parsed.success) return NextResponse.json({ error: "Invalid payment request" }, { status: 400 });
 
-    if (
-      body.action !== "success" &&
-      body.action !== "failure"
-    ) {
-      return NextResponse.json(
-        { error: "Invalid payment action" },
-        { status: 400 },
-      );
-    }
-
-    const result = await completeMockPayment(
-      user.id,
-      body.paymentId,
-      body.action,
-    );
-
-    return NextResponse.json({
-      success: true,
-      redirectUrl: result.redirectUrl,
-      payment: result.payment,
-      order: result.order,
+    const { redirectUrl, result } = await completeMockCheckout(user.id, parsed.data.paymentId, parsed.data.action, {
+      onStockChanged: invalidateCatalog,
     });
+
+    return NextResponse.json({ success: true, redirectUrl, outcome: result?.outcome ?? "already_processed" });
   } catch (error) {
     if (error instanceof Error) {
       switch (error.message) {
         case "UNAUTHORIZED":
-          return NextResponse.json(
-            { error: "Unauthorized" },
-            { status: 401 },
-          );
-
+          return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+        case "EMAIL_NOT_VERIFIED":
+          return NextResponse.json({ error: "Verify your email address to continue.", code: "EMAIL_NOT_VERIFIED" }, { status: 403 });
         case "PAYMENT_NOT_FOUND":
-          return NextResponse.json(
-            { error: "Payment not found" },
-            { status: 404 },
-          );
-
-        case "PAYMENT_ALREADY_COMPLETED":
-          return NextResponse.json(
-            { error: "Payment has already been completed" },
-            { status: 409 },
-          );
-
-        case "ORDER_NOT_FOUND":
-          return NextResponse.json(
-            { error: "Order not found" },
-            { status: 404 },
-          );
-
-        case "INSUFFICIENT_STOCK":
-          return NextResponse.json(
-            {
-              error:
-                "Payment succeeded, but there is insufficient stock.",
-            },
-            { status: 409 },
-          );
+          return NextResponse.json({ error: "Payment not found" }, { status: 404 });
       }
     }
-
-    Sentry.captureException(error, {
-      tags: {
-        feature: "payments",
-        operation: "mock-complete",
-      },
-    });
-
-    return NextResponse.json(
-      { error: "Failed to complete payment" },
-      { status: 500 },
-    );
+    captureError(error, { tags: { feature: "payments", operation: "mock-checkout" } });
+    return NextResponse.json({ error: "Failed to complete payment" }, { status: 500 });
   }
 }

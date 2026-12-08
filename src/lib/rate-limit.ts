@@ -52,6 +52,32 @@ export const rateLimiters = {
     prefix: "smart-ecommerce:cart",
   }),
 
+  register: new Ratelimit({
+    redis,
+    limiter: Ratelimit.slidingWindow(10, "1 h"),
+    prefix: "smart-ecommerce:register",
+  }),
+
+  verifyEmail: new Ratelimit({
+    redis,
+    limiter: Ratelimit.slidingWindow(20, "15 m"),
+    prefix: "smart-ecommerce:verify-email",
+  }),
+
+  // Two limiters for resend: per IP stops spraying many addresses,
+  // per email stops mail-bombing one inbox from many IPs.
+  resendVerificationIp: new Ratelimit({
+    redis,
+    limiter: Ratelimit.slidingWindow(5, "15 m"),
+    prefix: "smart-ecommerce:resend-verification-ip",
+  }),
+
+  resendVerificationEmail: new Ratelimit({
+    redis,
+    limiter: Ratelimit.slidingWindow(3, "1 h"),
+    prefix: "smart-ecommerce:resend-verification-email",
+  }),
+
   mockPayment: new Ratelimit({
     redis,
     limiter: Ratelimit.slidingWindow(5, "1 m"),
@@ -88,4 +114,13 @@ export async function enforceRateLimit(
       },
     },
   );
+}
+
+/**
+ * Best-effort client IP for rate limiting. Behind a proxy, only the first
+ * x-forwarded-for hop is used; configure your proxy to overwrite it.
+ */
+export function clientIp(request: Request): string {
+  const forwarded = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
+  return forwarded || request.headers.get("x-real-ip") || "unknown";
 }

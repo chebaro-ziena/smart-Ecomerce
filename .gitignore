@@ -45,3 +45,5 @@ prisma/dev.db-journal
 .binshim
 docker-compose.yml
 /.claude
+# AI analysis uploads (private)
+/storage
