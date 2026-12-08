@@ -1,5 +1,5 @@
 import { GoogleGenAI } from "@google/genai";
-import * as Sentry from "@sentry/nextjs";
+import { log } from "@/lib/observability/log";
 
 export interface AiProductSuggestion {
   name: string;
@@ -34,21 +34,10 @@ function getErrorStatus(error: unknown): unknown {
   return error.status ?? nestedError?.code;
 }
 /**
- * Model priority:
- *
- * 1. Gemini 3.7 Flash  - primary
- * 2. Gemini 3.6 Flash  - fallback
- * 3. Gemini 2.5 Flash  - stable fallback
- * 4. Gemini Flash Lite - final lightweight fallback
+ * Models tried in order for each attempt. Retries across attempts (with
+ * backoff) are owned by the BullMQ ai queue, not by this module.
  */
-const MODELS = [
-  "gemini-flash-lite-latest",
-  "gemini-3.7-flash",
-] as const;
-
-// Maximum 2 attempts for the current model.
-// After that we immediately move to the next model.
-const MAX_ATTEMPTS_PER_MODEL = 2;
+const MODELS = ["gemini-flash-lite-latest", "gemini-3.7-flash"] as const;
 
 const SYSTEM_PROMPT = `You are a product cataloging assistant for an e-commerce store.
 
@@ -75,15 +64,16 @@ Rules:
 - Do not invent specifications that cannot be determined from the image.
 - If something cannot be determined, omit it or use null.`;
 
-function getClient(): GoogleGenAI {
-  const apiKey = process.env.Gemini_API_KEY;
-
-  if (!apiKey) {
-    throw new Error(
-      "GEMINI_API_KEY is not set. Add your Gemini API key to .env."
-    );
+export class AiNotConfiguredError extends Error {
+  constructor() {
+    super("GEMINI_API_KEY is not set");
+    this.name = "AiNotConfiguredError";
   }
+}
 
+function getClient(): GoogleGenAI {
+  const apiKey = process.env.GEMINI_API_KEY ?? process.env.Gemini_API_KEY;
+  if (!apiKey) throw new AiNotConfiguredError();
   return new GoogleGenAI({ apiKey });
 }
 
@@ -105,95 +95,21 @@ function base64FromDataUrl(dataUrl: string): string {
 }
 
 
-function isRetryableError(error: unknown): boolean {
+export type AiErrorKind = "not_configured" | "rate_limited" | "transient" | "invalid_response" | "permanent";
+
+const TRANSIENT_STATUSES = new Set([500, 502, 503, 504]);
+
+export function classifyAiError(error: unknown): AiErrorKind {
+  if (error instanceof AiNotConfiguredError) return "not_configured";
+  if (error instanceof SyntaxError) return "invalid_response";
   const status = getErrorStatus(error);
-
-  return (
-    status === 429 ||
-    status === 500 ||
-    status === 502 ||
-    status === 503 ||
-    status === 504
-  );
+  if (status === 429) return "rate_limited";
+  if (typeof status === "number" && TRANSIENT_STATUSES.has(status)) return "transient";
+  // No HTTP status usually means a network failure: worth retrying.
+  if (status === undefined) return "transient";
+  return "permanent";
 }
 
-
-function getRetryDelay(attempt: number): number {
-  const baseDelay = 1000 * Math.pow(2, attempt - 1);
-
-  // 0-500ms random jitter
-  const jitter = Math.floor(Math.random() * 500);
-
-  return baseDelay + jitter;
-}
-
-
-async function generateWithRetry(
-  client: GoogleGenAI,
-  model: string,
-  contents: GenerateContentRequest["contents"],
-  config: GenerateContentRequest["config"]
-) {
-  for (
-    let attempt = 1;
-    attempt <= MAX_ATTEMPTS_PER_MODEL;
-    attempt++
-  ) {
-    try {
-      console.log(
-        `Trying Gemini model ${model} ` +
-          `(attempt ${attempt}/${MAX_ATTEMPTS_PER_MODEL})`
-      );
-
-      const response = await client.models.generateContent({
-        model,
-        contents,
-        config,
-      });
-
-      console.log(`Gemini succeeded using ${model}`);
-
-      return response;
-    } catch (error: unknown) {
-      const status = getErrorStatus(error);
-
-      console.warn(
-        `Gemini ${model} failed. ` +
-          `status=${String(status)}, ` +
-          `attempt=${attempt}/${MAX_ATTEMPTS_PER_MODEL}`
-      );
-
-      if (!isRetryableError(error)) {
-        throw error;
-      }
-
-      if (attempt === MAX_ATTEMPTS_PER_MODEL) {
-        throw error;
-      }
-
-      const delay = getRetryDelay(attempt);
-
-      console.warn(`Retrying ${model} in ${delay}ms...`);
-
-      await new Promise<void>((resolve) => {
-        setTimeout(resolve, delay);
-      });
-    }
-  }
-
-  throw new Error(`Gemini ${model} failed after retries.`);
-}
-/**
- * Try the available models in order.
- *
- * Primary:
- *   Gemini 3.7 Flash
- *
- * Fallbacks:
- *   Gemini 3.6 Flash
- *   Gemini 2.5 Flash
- *   Gemini Flash Lite
- */
 async function generateWithFallback(
   client: GoogleGenAI,
   contents: GenerateContentRequest["contents"],
@@ -203,45 +119,17 @@ async function generateWithFallback(
 
   for (const model of MODELS) {
     try {
-      return await generateWithRetry(
-        client,
-        model,
-        contents,
-        config
-      );
+      return await client.models.generateContent({ model, contents, config });
     } catch (error: unknown) {
       lastError = error;
-
-      const status = getErrorStatus(error);
-
-      console.warn(
-        `Model ${model} unavailable. ` +
-          `status=${String(status)}.`
-      );
-
-      Sentry.captureException(error, {
-        level: "warning",
-        tags: {
-          feature: "ai-product-generation",
-          model,
-          failureType: "model-failure",
-        },
-      });
-
-      if (!isRetryableError(error)) {
-        throw error;
-      }
-
-      console.warn(
-        "Moving to next Gemini fallback model..."
-      );
+      const kind = classifyAiError(error);
+      log.warn("gemini model failed", { model, kind, status: String(getErrorStatus(error)) });
+      // Only overload-type failures are worth trying another model for.
+      if (kind !== "rate_limited" && kind !== "transient") throw error;
     }
   }
 
-  throw (
-    lastError ??
-    new Error("All Gemini models failed.")
-  );
+  throw lastError ?? new Error("All Gemini models failed.");
 }
 
 export async function generateProductFromImage(
@@ -257,8 +145,7 @@ export async function generateProductFromImage(
     imageDataUrl
   );
 
-  try {
-    const response = await generateWithFallback(
+  const response = await generateWithFallback(
       client,
       [
         {
@@ -281,25 +168,15 @@ Analyze this product photo and return the JSON object exactly as instructed.`,
     const text = response.text;
 
     if (!text) {
-      throw new Error(
-        "AI response did not contain text content."
-      );
+      // SyntaxError => classified as invalid_response (not retried forever).
+      throw new SyntaxError("AI response did not contain text content.");
     }
 
     const jsonText = extractJson(text);
 
-    const parsed = JSON.parse(jsonText);
+    const parsed: unknown = JSON.parse(jsonText);
 
     return normalizeSuggestion(parsed);
-  } catch (error) {
-    Sentry.captureException(error, {
-      tags: {
-        feature: "ai-product-generation",
-      },
-    });
-
-    throw error;
-  }
 }
 
 function extractJson(text: string): string {

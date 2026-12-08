@@ -25,6 +25,17 @@ export async function requireUser() {
   return user;
 }
 
+/** For actions that need a proven email address (checkout, payments). */
+export async function requireVerifiedUser() {
+  const user = await requireUser();
+
+  if (!user.emailVerified) {
+    throw new Error("EMAIL_NOT_VERIFIED");
+  }
+
+  return user;
+}
+
 export async function requireAdmin() {
   const user = await getCurrentUser();
 

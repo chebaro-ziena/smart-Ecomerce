@@ -4,6 +4,7 @@ allowBuilds:
   '@prisma/engines': true
   '@sentry/cli': true
   esbuild: true
+  msgpackr-extract: false
   prisma: true
   protobufjs: true
   unrs-resolver: false

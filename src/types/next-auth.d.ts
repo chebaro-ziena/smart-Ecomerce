@@ -6,12 +6,14 @@ declare module "next-auth" {
     user: {
       id: string;
       role: Role;
+      emailVerified: boolean;
     } & DefaultSession["user"];
   }
 
   interface User {
     id: string;
     role: Role;
+    emailVerified: boolean;
   }
 }
 
@@ -19,5 +21,7 @@ declare module "next-auth/jwt" {
   interface JWT {
     id: string;
     role: Role;
+    // Optional: sessions issued before email verification existed lack it.
+    emailVerified?: boolean;
   }
 }

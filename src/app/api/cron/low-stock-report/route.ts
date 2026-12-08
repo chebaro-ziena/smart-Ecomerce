@@ -1,57 +1,15 @@
-
 import { NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
+import { getLowStockProducts } from "@/lib/services/reports.service";
+import { captureError } from "@/lib/observability/log";
+import { isAuthorizedCron } from "@/lib/cron-auth";
 
-
+/** Kept for compatibility; the worker's scheduler now emails this report daily. */
 export async function GET(request: Request) {
-  const cronSecret = process.env.CRON_SECRET;
-  const authorization = request.headers.get("authorization");
-
-  if (!cronSecret || authorization !== `Bearer ${cronSecret}`) {
-    return NextResponse.json(
-      { error: "Unauthorized" },
-      { status: 401 },
-    );
-  }
-
+  if (!isAuthorizedCron(request)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   try {
-    const threshold = 5;
-
-    const products = await prisma.product.findMany({
-      where: {
-        published: true,
-        stock: {
-          lte: threshold,
-        },
-      },
-      select: {
-        id: true,
-        name: true,
-        stock: true,
-        category: {
-          select: {
-            name: true,
-          },
-        },
-      },
-      orderBy: {
-        stock: "asc",
-      },
-    });
-
-    return NextResponse.json({
-      success: true,
-      threshold,
-      lowStockCount: products.length,
-      products,
-      generatedAt: new Date().toISOString(),
-    });
+    return NextResponse.json({ success: true, ...(await getLowStockProducts()) });
   } catch (error) {
-    console.error("Low-stock report failed:", error);
-
-    return NextResponse.json(
-      { error: "Failed to generate low-stock report" },
-      { status: 500 },
-    );
+    captureError(error, { tags: { feature: "reports", operation: "low-stock" } });
+    return NextResponse.json({ error: "Failed to generate low-stock report" }, { status: 500 });
   }
 }

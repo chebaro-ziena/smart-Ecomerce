@@ -72,7 +72,7 @@ export default function RegisterPage() {
         return;
       }
 
-      router.push("/");
+      router.push("/verify-email/pending");
       router.refresh();
     } catch {
       setError("Something went wrong. Please try again.");

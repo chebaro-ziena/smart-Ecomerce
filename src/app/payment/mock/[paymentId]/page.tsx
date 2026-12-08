@@ -16,6 +16,10 @@ export default async function MockPaymentPage(props: Props) {
   const params = await props.params;
   const user = await requireUser();
 
+  if (!user.emailVerified) {
+    redirect("/verify-email/pending");
+  }
+
   const payment = await prisma.payment.findFirst({
     where: {
       providerPaymentId: params.paymentId,
@@ -43,7 +47,7 @@ export default async function MockPaymentPage(props: Props) {
     redirect(`/payment/success/${payment.orderId}`);
   }
 
-  if (payment.status === "FAILED") {
+  if (payment.status === "FAILED" || payment.status === "EXPIRED") {
     redirect(`/payment/failed/${payment.id}`);
   }
 

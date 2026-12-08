@@ -65,3 +65,19 @@ Node 24 binary (`Class extends value undefined is not a constructor or null` —
 incompatible with the node version). A working npm was fetched into `.binshim/npm-fresh` and a
 wrapper script at `.binshim/npm` runs it with the correct `node.exe`. If `npm`/`npx` misbehave in a
 fresh shell, call `./.binshim/npm <command>` directly, or fix the underlying nvm-windows install.
+
+## Background jobs
+
+Queues run on Redis + BullMQ in a separate worker process (`src/workers`), never inside Next.js requests.
+
+| Command | Purpose |
+|---|---|
+| `docker compose up -d` | Postgres, Redis, rate-limit proxy, Mailpit (emails at http://localhost:8025) |
+| `pnpm db:migrate:deploy` | Apply migrations |
+| `pnpm dev` / `pnpm worker:dev` | Run the web app and workers (two terminals) |
+| `docker compose --profile app up --build` | Full stack incl. migrate, app and worker containers |
+| `pnpm test` / `pnpm test:integration` | Unit tests / Postgres tests (needs `TEST_DATABASE_URL`) |
+
+Queues: `email`, `payment`, `inventory`, `ai`, `maintenance`. Recurring jobs (reconciliation, token cleanup, order expiry, reports) are registered by the worker on startup. Failed jobs are visible to admins at `/admin/jobs`.
+
+Payments use the mock provider, which behaves like a real one: order and payment status change only through HMAC-signed webhooks (`/api/payments/webhook/mock`) or provider reconciliation, never from the browser.

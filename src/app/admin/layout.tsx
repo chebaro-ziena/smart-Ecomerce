@@ -25,6 +25,9 @@ async function AdminGate({ children }: { children: React.ReactNode }) {
           <Link href="/admin" className="rounded-md border border-slate-300 px-3 py-1.5 hover:bg-white">
             Products
           </Link>
+          <Link href="/admin/jobs" className="rounded-md border border-slate-300 px-3 py-1.5 hover:bg-white">
+            Jobs
+          </Link>
           <Link
             href="/admin/new"
             className="rounded-md bg-brand-600 px-3 py-1.5 text-white hover:bg-brand-700"

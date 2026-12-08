@@ -12,6 +12,33 @@ interface Suggestion {
   suggestedPrice: number | null;
 }
 
+const POLL_INTERVAL_MS = 1500;
+const POLL_TIMEOUT_MS = 3 * 60 * 1000;
+
+const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/** Queues the analysis, then polls its status until the worker finishes. */
+async function analyzeInBackground(imageDataUrl: string): Promise<Suggestion> {
+  const submit = await fetch("/api/admin/analyze", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ imageDataUrl }),
+  });
+  const submitted = await submit.json();
+  if (!submit.ok) throw new Error(submitted.error || "AI analysis failed");
+
+  const deadline = Date.now() + POLL_TIMEOUT_MS;
+  while (Date.now() < deadline) {
+    await wait(POLL_INTERVAL_MS);
+    const res = await fetch(`/api/admin/analyze/${encodeURIComponent(submitted.jobId)}`, { cache: "no-store" });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || "AI analysis failed");
+    if (data.status === "SUCCEEDED") return data.suggestion;
+    if (data.status === "FAILED") throw new Error(data.error || "AI analysis failed");
+  }
+  throw new Error("AI analysis is taking longer than expected. Fill the form manually or try again.");
+}
+
 export default function NewProductPage() {
   const router = useRouter();
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -42,15 +69,7 @@ export default function NewProductPage() {
 
     setAnalyzing(true);
     try {
-      const res = await fetch("/api/admin/analyze", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ imageDataUrl: dataUrl }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "AI analysis failed");
-
-      const suggestion: Suggestion = data.suggestion;
+      const suggestion = await analyzeInBackground(dataUrl);
       setName(suggestion.name);
       setDescription(suggestion.description);
       setTags(suggestion.tags.join(", "));
@@ -63,7 +82,7 @@ export default function NewProductPage() {
           ? error.message
           : "An unexpected error occurred";
 
-        console.error(message);
+        setError(message);
       }finally {
       setAnalyzing(false);
     }

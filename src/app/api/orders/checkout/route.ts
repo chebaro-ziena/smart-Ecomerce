@@ -1,14 +1,14 @@
 import { NextResponse } from "next/server";
 import * as Sentry from "@sentry/nextjs";
 
-import { requireUser } from "@/lib/auth-session";
+import { requireVerifiedUser } from "@/lib/auth-session";
 import { prepareCheckout } from "@/lib/services/order.service";
 import { checkoutSchema } from "@/lib/validation/checkout";
 import { enforceRateLimit , rateLimiters } from "@/lib/rate-limit";
 
 export async function POST(request: Request) {
   try {
-    const user = await requireUser();
+    const user = await requireVerifiedUser();
 
     const rateLimitResponse = await enforceRateLimit(
       rateLimiters.checkout,
@@ -42,6 +42,12 @@ export async function POST(request: Request) {
   } catch (error) {
     if (error instanceof Error) {
       switch (error.message) {
+        case "EMAIL_NOT_VERIFIED":
+          return NextResponse.json(
+            { error: "Verify your email address to continue.", code: "EMAIL_NOT_VERIFIED" },
+            { status: 403 },
+          );
+
         case "UNAUTHORIZED":
           return NextResponse.json(
             { error: "Unauthorized" },

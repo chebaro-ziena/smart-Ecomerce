@@ -2,10 +2,11 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import type { PaymentStatus } from "@prisma/client";
 
 type Props = {
   paymentId: string;
-  status: "PENDING" | "SUCCEEDED" | "FAILED" | "REFUNDED";
+  status: PaymentStatus;
 };
 
 export default function MockPaymentActions({
