@@ -1,55 +1,100 @@
 # Smart Shop — AI-Powered E-Commerce
 
-Next.js 14 (App Router, TypeScript) store where an admin uploads a product photo and Claude
-(Gimini) automatically writes the product name, description, tags, and category. Includes a
-public storefront home page, an admin dashboard, auth, and Sentry error tracking.
+Next.js 16 (App Router, TypeScript) store where an admin uploads a product photo and Google
+Gemini writes the product name, description, tags and category. Includes a public storefront,
+checkout with a mock payment provider, an admin dashboard, email verification, background
+jobs and Sentry error tracking.
 
 ## Stack
 
-- Next.js 14 App Router + TypeScript + Tailwind CSS
-- Prisma + SQLite (zero-config local DB, swap `DATABASE_URL` for Postgres/MySQL in production)
-- NextAuth (credentials login) for admin auth
-- Anthropic Claude vision API for AI product generation (`src/lib/ai.ts`)
-- Sentry (`@sentry/nextjs`) for error tracking, wired into API routes, client, and global error boundaries
+- Next.js 16 App Router + TypeScript + Tailwind CSS
+- PostgreSQL + Prisma
+- NextAuth (credentials login) with email verification
+- Redis + BullMQ for background jobs, run by a separate worker process (`src/workers`)
+- Upstash Redis REST API for rate limiting
+- Google Gemini vision API for AI product generation (`src/lib/ai.ts`)
+- Nodemailer over SMTP for email (Mailpit locally)
+- Sentry (`@sentry/nextjs`) for error tracking
+- Vitest for tests
+
+## Architecture
+
+```mermaid
+flowchart LR
+  Browser -->|HTTPS| Pages
+  Browser -->|HTTPS| API
+  Provider[Payment provider] -->|signed webhook| API
+  Cron[External cron] -->|CRON_SECRET| API
+
+  subgraph App[Next.js app]
+    Pages[Pages - App Router] --> API[API routes]
+    API --> Services[Services - src/lib]
+  end
+
+  Services -->|Prisma| PG[(PostgreSQL)]
+  API -->|rate limits| Upstash[(Upstash REST)]
+  Services -->|enqueue| Redis[(Redis / BullMQ)]
+
+  Redis -->|consume| Workers
+  Workers -.->|register schedules| Redis
+
+  subgraph Workers[Worker process - pnpm worker]
+    direction TB
+    W1[email] ~~~ W2[payment] ~~~ W3[inventory] ~~~ W4[ai] ~~~ W5[maintenance]
+  end
+
+  Workers -->|read / write| PG
+  Workers -->|send| SMTP[SMTP / Mailpit]
+  Workers -->|vision| Gemini
+```
+
+The web app doesn't send email or call the AI model itself. It adds a job to Redis and
+returns. The worker process runs the job, retries it if it fails, and is the only part
+that talks to SMTP and Gemini. The worker also registers the scheduled jobs in Redis
+when it starts.
 
 ## Setup
 
-1. Copy env vars and fill in your Anthropic key when you have it:
+1. Copy the env file. Add `GEMINI_API_KEY` to enable AI generation. Everything else has
+   working local defaults.
    ```
    cp .env.example .env
    ```
-   Required to enable AI generation: `ANTHROPIC_API_KEY`. Everything else has sane local defaults.
 
-2. Install dependencies:
+2. Start Postgres, Redis, the rate-limit proxy and Mailpit:
    ```
-   npm install
+   docker compose up -d
    ```
 
-3. Create the database and seed an admin user + starter categories:
+3. Install dependencies, apply migrations, and seed an admin user and starter categories:
    ```
-   npm run prisma:push
-   
-   
-  
-4. Run the dev server:
+   pnpm install
+   pnpm db:migrate:deploy
+   pnpm seed
    ```
-   npm run dev
+
+4. Run the web app and the worker in two terminals:
    ```
-   Visit `http://localhost:3000` for the storefront, `http://localhost:3000/login` to sign in as admin.
+   pnpm dev
+   pnpm worker:dev
+   ```
+   Visit `http://localhost:3000` for the storefront, `http://localhost:3000/login` to sign in
+   as admin, and `http://localhost:8025` to see emails the app sends.
 
 ## How the AI flow works
 
 1. Admin goes to **Admin Dashboard → + New product (AI)** and selects a photo.
-2. The browser sends the image (as a data URL) to `POST /api/admin/analyze`.
-3. That route calls `generateProductFromImage()` in `src/lib/ai.ts`, which sends the image to
-   Claude with a system prompt asking for structured JSON (name, description, tags, category,
-   suggested price).
-4. The form auto-fills with the AI's suggestions — the admin can edit anything before saving.
-5. On save, `POST /api/admin/products` stores the image in `public/uploads/` and creates the
-   `Product` row (category is upserted by name).
+2. The browser sends the image to `POST /api/admin/analyze`, which queues an `ai` job and
+   returns a job ID right away.
+3. The worker runs `analyze-product-image`, which sends the image to Gemini and asks for
+   structured JSON (name, description, tags, category, suggested price).
+4. The browser polls `GET /api/admin/analyze/:jobId` and fills the form with the result. The
+   admin can edit anything before saving.
+5. On save, `POST /api/admin/products` stores the image and creates the `Product` row
+   (category is upserted by name).
 
-If `gimini_API_KEY` isn't set yet, the analyze endpoint returns a clear error and the admin can
-still fill the form manually — nothing else breaks.
+If `GEMINI_API_KEY` isn't set, the job fails with a clear error and the admin can still fill
+the form manually.
 
 ## Error tracking (Sentry)
 
